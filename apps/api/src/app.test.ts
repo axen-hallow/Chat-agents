@@ -1,11 +1,13 @@
-import {afterAll,beforeAll,describe,expect,it} from "vitest";
-import type {FastifyInstance} from "fastify";
-import {buildApp} from "./app.js";
+import { afterAll,beforeAll,describe,expect,it } from "vitest";
+import type { FastifyInstance } from "fastify";
+import { buildApp } from "./app.js";
 describe("Cleo API",()=>{let app:FastifyInstance;beforeAll(async()=>{app=buildApp();await app.ready()});afterAll(async()=>{await app.close()});
 it("reports health",async()=>{const r=await app.inject({method:"GET",url:"/health"});expect(r.statusCode).toBe(200);expect(r.json().status).toBe("ok")});
 it("rejects chat without credentials",async()=>{const r=await app.inject({method:"POST",url:"/api/chat",payload:{provider:"groq",model:"x",messages:[{role:"user",content:"hi"}]}});expect(r.statusCode).toBe(400)});
-it("creates an agent with web search disabled by default",async()=>{const r=await app.inject({method:"POST",url:"/api/agents",payload:{mission:"Étudier le projet"}});expect(r.statusCode).toBe(201);expect(r.json().agent.canSearchWeb).toBe(false)});
+it("creates agents scoped to a workspace and disables web search by default",async()=>{const r=await app.inject({method:"POST",url:"/api/agents",headers:{"x-cleo-workspace":"workspace-a"},payload:{mission:"Étudier le projet"}});expect(r.statusCode).toBe(201);expect(r.json().agent.canSearchWeb).toBe(false);const list=await app.inject({method:"GET",url:"/api/agents",headers:{"x-cleo-workspace":"workspace-b"}});expect(list.json().agents).toHaveLength(0)});
 it("requires credentials to run an agent",async()=>{const c=await app.inject({method:"POST",url:"/api/agents",payload:{mission:"Rechercher une documentation",canSearchWeb:true}});const r=await app.inject({method:"POST",url:`/api/agents/${c.json().agent.id}/run`,payload:{provider:"groq",model:"x"}});expect(r.statusCode).toBe(400);expect(r.json().error.code).toBe("MISSING_CREDENTIALS")});
-it("requires an Exa key only for agents explicitly granted web search",async()=>{const c=await app.inject({method:"POST",url:"/api/agents",payload:{mission:"Trouver la documentation",canSearchWeb:true}});const r=await app.inject({method:"POST",url:`/api/agents/${c.json().agent.id}/run`,payload:{provider:"groq",model:"x",apiKey:"test"}});expect(r.statusCode).toBe(400);expect(r.json().error.code).toBe("EXA_KEY_REQUIRED")});
+it("requires an Exa key only when the user enables web search",async()=>{const r=await app.inject({method:"POST",url:"/api/orchestrations",payload:{goal:"Étudier une API",provider:"groq",model:"x",apiKey:"test",allowWebSearch:true}});expect(r.statusCode).toBe(400);expect(r.json().error.code).toBe("EXA_KEY_REQUIRED")});
+it("validates orchestration goals before calling a model",async()=>{const r=await app.inject({method:"POST",url:"/api/orchestrations",payload:{goal:" ",provider:"groq",model:"x",apiKey:"test"}});expect(r.statusCode).toBe(400);expect(r.json().error.code).toBe("INVALID_GOAL")});
+it("returns an empty orchestration list for a new workspace",async()=>{const r=await app.inject({method:"GET",url:"/api/orchestrations",headers:{"x-cleo-workspace":"fresh-workspace"}});expect(r.statusCode).toBe(200);expect(r.json().orchestrations).toHaveLength(0)});
 it("rejects empty missions",async()=>{const r=await app.inject({method:"POST",url:"/api/agents",payload:{mission:" "}});expect(r.statusCode).toBe(400)});
 });
