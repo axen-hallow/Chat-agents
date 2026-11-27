@@ -1,34 +1,33 @@
 # Cleo
 
-Cleo est un assistant IA multi-fournisseurs avec une interface de chat et un espace séparé de supervision des agents.
-
-## Prérequis
-
-- Node.js 22.12 ou supérieur
-- npm 10 ou supérieur
+Assistant IA multi-fournisseurs, interface de conversation et espace de gestion des agents.
 
 ## Démarrage
+- Node.js 22.12+
+- npm 10+
+- `npm install`
+- `npm run dev`
 
-```bash
-npm install
-npm run dev
-```
+Web : http://localhost:5173 · API : http://localhost:3001
 
-- Interface web : http://localhost:5173
-- API : http://localhost:3001
-- Santé de l'API : http://localhost:3001/health
+## Configuration des modèles
+Dans les paramètres de Cleo, ajoutez votre clé OpenRouter, Groq ou Gemini. Les clés sont conservées dans le stockage local du navigateur et envoyées uniquement dans le corps de la requête API nécessaire. Elles ne sont pas enregistrées dans les journaux ni en base de données.
 
-## Commandes
+Modèles par défaut modifiables dans le champ Modèle. L'API appelle le fournisseur sélectionné et renvoie la réponse réelle.
 
-- `npm run dev` : lance le frontend et l'API
-- `npm run build` : compile les packages et l'application
-- `npm run typecheck` : vérifie les types TypeScript
-- `npm test` : exécute les tests
+## Espaces
+- **Chat** : conversations persistées localement dans le navigateur, rendu Markdown assaini, tableaux et blocs de code Highlight.js, copie, arrêt de requête, choix du fournisseur et du modèle.
+- **Agents** : création, consultation, mise en pause/reprise et suppression des fiches de mission via l'API. L'exécution autonome/orchestration LLM n'est pas encore activée : les agents créés restent explicitement « En attente ».
 
-## Structure
+## API
+- `GET /health`
+- `POST /api/chat` — { provider, model, apiKey, messages }
+- `GET /api/agents`
+- `POST /api/agents` — { name?, mission }
+- `PATCH /api/agents/:id` — { status: "paused" | "waiting" }
+- `DELETE /api/agents/:id`
 
-- `apps/web` : interface React, Vite et TypeScript
-- `apps/api` : API Node.js et Fastify
-- `packages/contracts` : contrats et types partagés
+Les agents et leur journal sont actuellement en mémoire serveur (perdus au redémarrage). PostgreSQL, authentification multi-utilisateur, orchestration réelle, Exa et exécution d'outils nécessitent les migrations et modules dédiés avant mise en production.
 
-Les connexions aux fournisseurs IA, la persistance PostgreSQL et l'orchestration réelle des agents ne sont pas encore implémentées. L'interface ne simule pas leur fonctionnement.
+## Vérifications
+`npm run build` · `npm test` · `npm run typecheck`

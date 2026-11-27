@@ -1,122 +1,51 @@
-import { useState } from "react";
-import {
-  Activity, ArrowUp, Bot, ChevronDown, CircleHelp, Command,
-  Layers3, MessageSquare, Plus, Settings2, ShieldCheck, Sparkles
-} from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ArrowUp, Bot, Check, ChevronDown, CircleHelp, Copy, KeyRound, Layers3, MessageSquare, Plus, Settings2, Sparkles, Square, Trash2, X, Pause, Play, AlertCircle } from "lucide-react";
+import { marked } from "marked";
+import DOMPurify from "dompurify";
+import hljs from "highlight.js";
+import "highlight.js/styles/github-dark.css";
 import type { WorkspaceView } from "@cleo/contracts";
 
-const apiBase = import.meta.env.VITE_API_URL ?? "http://localhost:3001";
-
-export default function App() {
-  const [view, setView] = useState<WorkspaceView>("chat");
-  const [draft, setDraft] = useState("");
-
-  return (
-    <main className="app-shell">
-      <header className="topbar">
-        <a className="brand" href="/" aria-label="Cleo, accueil">
-          <span className="brand-mark"><Sparkles size={17} /></span>
-          <span>cleo</span>
-          <span className="brand-beta">EARLY ACCESS</span>
-        </a>
-        <div className="topbar-actions">
-          <span className="connection-state"><span /> Base prête</span>
-          <button className="icon-button" aria-label="Paramètres" title="Paramètres">
-            <Settings2 size={18} />
-          </button>
-        </div>
-      </header>
-
-      <div className="workspace-switch" role="tablist" aria-label="Espaces Cleo">
-        <button
-          role="tab"
-          aria-selected={view === "chat"}
-          className={view === "chat" ? "switch-tab active" : "switch-tab"}
-          onClick={() => setView("chat")}
-        >
-          <MessageSquare size={16} /> Chat
-        </button>
-        <button
-          role="tab"
-          aria-selected={view === "agents"}
-          className={view === "agents" ? "switch-tab active" : "switch-tab"}
-          onClick={() => setView("agents")}
-        >
-          <Layers3 size={16} /> Agents
-          <span className="tab-count">0</span>
-        </button>
-      </div>
-
-      {view === "chat" ? (
-        <section className="chat-view" aria-label="Discussion avec Cleo">
-          <div className="chat-heading">
-            <div>
-              <p className="eyebrow">ESPACE DE TRAVAIL</p>
-              <h1>On construit quelque chose.</h1>
-              <p className="subheading">Un espace clair pour réfléchir, créer et avancer.</p>
-            </div>
-            <button className="new-chat-button" onClick={() => setDraft("")}>
-              <Plus size={16} /><span>Nouveau chat</span>
-            </button>
-          </div>
-
-          <div className="welcome-panel">
-            <div className="welcome-icon"><Command size={22} /></div>
-            <p className="eyebrow">BIENVENUE SUR CLEO</p>
-            <h2>Votre espace IA prend forme.</h2>
-            <p className="welcome-copy">
-              L'interface et le serveur sont en cours de construction.
-              Les connexions aux modèles seront ajoutées dans une prochaine étape.
-            </p>
-            <div className="capability-list">
-              <div><MessageSquare size={16} /><span>Conversation multi-modèles</span><span className="coming-soon">À venir</span></div>
-              <div><Bot size={16} /><span>Agents spécialisés à la demande</span><span className="coming-soon">À venir</span></div>
-              <div><ShieldCheck size={16} /><span>Clés API sous votre contrôle</span><span className="coming-soon">À venir</span></div>
-            </div>
-          </div>
-
-          <form className="composer" onSubmit={(event) => event.preventDefault()}>
-            <textarea
-              value={draft}
-              onChange={(event) => setDraft(event.target.value)}
-              placeholder="Écrivez à Cleo…"
-              rows={1}
-              aria-label="Message à Cleo"
-              disabled
-            />
-            <div className="composer-footer">
-              <span className="composer-hint">Les modèles IA ne sont pas encore connectés.</span>
-              <button className="send-button" type="submit" disabled aria-label="Envoyer">
-                <ArrowUp size={18} />
-              </button>
-            </div>
-          </form>
-          <p className="disclaimer">Cleo peut se tromper. Vérifiez les informations importantes.</p>
-        </section>
-      ) : (
-        <section className="agents-view" aria-label="Gestion des agents">
-          <div className="agents-heading">
-            <div>
-              <p className="eyebrow">ORCHESTRATION</p>
-              <h1>Vos agents</h1>
-              <p className="subheading">Les agents seront créés selon les besoins de chaque mission.</p>
-            </div>
-            <span className="agent-total"><Activity size={15} /> 0 actif</span>
-          </div>
-          <div className="empty-agents">
-            <div className="empty-agents-icon"><Bot size={25} /></div>
-            <h2>Aucun agent pour le moment</h2>
-            <p>L'orchestrateur n'est pas encore activé. Ici, vous pourrez suivre les missions, les résultats, les permissions et l'activité de chaque agent.</p>
-            <span className="coming-soon large">Orchestration en préparation</span>
-          </div>
-        </section>
-      )}
-
-      <footer className="app-footer">
-        <span><span className="footer-dot" /> Fondations en cours</span>
-        <a href={apiBase + "/health"} target="_blank" rel="noreferrer">État de l'API <ChevronDown size={13} /></a>
-        <span className="footer-help"><CircleHelp size={14} /> Aide</span>
-      </footer>
-    </main>
-  );
+type Msg={id:string;role:"user"|"assistant";content:string;time:number};
+type Provider="openrouter"|"groq"|"gemini";
+type Agent={id:string;name:string;mission:string;status:"waiting"|"running"|"paused"|"complete"|"failed";createdAt:string;log:string[]};
+const API=import.meta.env.VITE_API_URL??"http://localhost:3001";
+const defaults:Record<Provider,{label:string;model:string}>={openrouter:{label:"OpenRouter",model:"openai/gpt-4o-mini"},groq:{label:"Groq",model:"llama-3.3-70b-versatile"},gemini:{label:"Gemini",model:"gemini-2.5-flash"}};
+const readKeys=()=>{try{return JSON.parse(localStorage.getItem("cleo.keys")||"{}") as Partial<Record<Provider,string>>}catch{return {}}};
+const id=()=>crypto.randomUUID();
+marked.setOptions({gfm:true,breaks:true});
+function renderMarkdown(source:string){const renderer=new marked.Renderer();renderer.code=(token)=>{const language=token.lang&&hljs.getLanguage(token.lang)?token.lang:"plaintext";const highlighted=language==="plaintext"?DOMPurify.sanitize(token.text):hljs.highlight(token.text,{language}).value;return `<pre><code class="hljs language-${language}">${highlighted}</code></pre>`;};return DOMPurify.sanitize(marked.parse(source,{renderer}) as string,{USE_PROFILES:{html:true}});}
+export default function App(){
+ const [view,setView]=useState<WorkspaceView>("chat"),[provider,setProvider]=useState<Provider>("openrouter"),[model,setModel]=useState(defaults.openrouter.model),[keys,setKeys]=useState(readKeys),[settings,setSettings]=useState(false),[draft,setDraft]=useState(""),[busy,setBusy]=useState(false),[error,setError]=useState(""),[messages,setMessages]=useState<Msg[]>(()=>{try{return JSON.parse(localStorage.getItem("cleo.messages")||"[]")}catch{return []}}),[agents,setAgents]=useState<Agent[]>([]),[mission,setMission]=useState(""),[agentName,setAgentName]=useState(""),[agentError,setAgentError]=useState(""),[apiState,setApiState]=useState<"checking"|"online"|"offline">("checking");
+ const feed=useRef<HTMLDivElement>(null),composer=useRef<HTMLTextAreaElement>(null),abort=useRef<AbortController|null>(null);
+ useEffect(()=>{localStorage.setItem("cleo.messages",JSON.stringify(messages))},[messages]);
+ useEffect(()=>{localStorage.setItem("cleo.keys",JSON.stringify(keys))},[keys]);
+ const refreshAgents=async()=>{try{const r=await fetch(API+"/api/agents");if(!r.ok)throw Error();const d=await r.json();setAgents(d.agents);setApiState("online")}catch{setApiState("offline")}};
+ useEffect(()=>{void refreshAgents();const t=setInterval(()=>void refreshAgents(),10000);return()=>clearInterval(t)},[]);
+ useEffect(()=>{if(feed.current)feed.current.scrollTop=feed.current.scrollHeight},[messages]);
+ const ready=Boolean(keys[provider]?.trim());
+ const statusText=apiState==="online"?"Serveur connecté":apiState==="checking"?"Connexion…":"Serveur inaccessible";
+ const send=async()=>{const text=draft.trim();if(!text||busy)return;if(!ready){setSettings(true);setError("Ajoutez d’abord votre clé API dans les paramètres.");return}
+ const next=[...messages,{id:id(),role:"user" as const,content:text,time:Date.now()}];setMessages(next);setDraft("");setError("");setBusy(true);const controller=new AbortController();abort.current=controller;
+ try{const response=await fetch(API+"/api/chat",{method:"POST",headers:{"Content-Type":"application/json"},signal:controller.signal,body:JSON.stringify({provider,model,apiKey:keys[provider],messages:next.map(m=>({role:m.role,content:m.content}))})});const data=await response.json();if(!response.ok)throw Error(data?.error?.message||"La requête a échoué.");setMessages(old=>[...old,{id:id(),role:"assistant",content:data.message.content,time:Date.now()}]);}
+ catch(e){if((e as Error).name!=="AbortError")setError((e as Error).message||"Erreur réseau.");}
+ finally{setBusy(false);abort.current=null;composer.current?.focus()}
+ };
+ const createAgent=async()=>{if(!mission.trim())return;setAgentError("");try{const r=await fetch(API+"/api/agents",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:agentName,mission})});const d=await r.json();if(!r.ok)throw Error(d.error?.message);setMission("");setAgentName("");await refreshAgents()}catch(e){setAgentError((e as Error).message||"Impossible de créer l'agent.")}};
+ const agentAction=async(a:Agent,action:"pause"|"resume"|"delete")=>{try{const r=await fetch(API+"/api/agents/"+a.id,{method:action==="delete"?"DELETE":"PATCH",headers:{"Content-Type":"application/json"},...(action==="delete"?{}:{body:JSON.stringify({status:action==="pause"?"paused":"waiting"})})});if(!r.ok)throw Error();await refreshAgents()}catch{setAgentError("Action impossible : vérifiez la connexion au serveur.")}};
+ const newChat=()=>{if(busy)abort.current?.abort();setMessages([]);setDraft("");setError("")};
+ const grouped=useMemo(()=>agents,[agents]);
+ return <main className="shell">
+  <header className="topbar"><a className="brand" href="#" onClick={e=>{e.preventDefault();setView("chat")}}><span className="brand-symbol"><Sparkles size={18}/></span><span>cleo</span><span className="beta">WORKSPACE</span></a><div className="top-actions"><span className={`server-state ${apiState}`}><i/>{statusText}</span><button className="icon-btn" onClick={()=>setSettings(true)} aria-label="Paramètres"><Settings2 size={19}/></button></div></header>
+  <nav className="switcher" aria-label="Espaces"><button className={view==="chat"?"selected":""} onClick={()=>setView("chat")}><MessageSquare size={16}/>Chat</button><button className={view==="agents"?"selected":""} onClick={()=>setView("agents")}><Layers3 size={16}/>Agents <span className="count">{agents.length}</span></button></nav>
+  {view==="chat"?<section className="chat-layout">
+   <div className="chat-toolbar"><div><span className="eyebrow">ESPACE DE CONVERSATION</span><h1>{messages.length?"Discussion":"Que souhaitez-vous construire ?"}</h1><p>Un espace pour réfléchir, rechercher et créer avec vos modèles.</p></div><button className="secondary-btn" onClick={newChat}><Plus size={16}/>Nouveau chat</button></div>
+   <div className="conversation" ref={feed} aria-live="polite">{messages.length===0&&!busy?<div className="welcome"><div className="welcome-mark"><Sparkles size={23}/></div><h2>Bonjour. Je suis Cleo.</h2><p>Votre espace de travail multi-modèles. Configurez un fournisseur, puis lancez votre première conversation.</p><div className="quick-prompts"><button onClick={()=>setDraft("Aide-moi à structurer un nouveau projet logiciel.")}>Structurer un projet <span>↗</span></button><button onClick={()=>setDraft("Recherche et compare des solutions techniques pour mon projet.")}>Comparer des solutions <span>↗</span></button><button onClick={()=>setDraft("Transforme cette idée en plan d’exécution concret.")}>Créer un plan d’action <span>↗</span></button></div></div>:messages.map(m=><article className={`message ${m.role}`} key={m.id}><div className="avatar">{m.role==="assistant"?<Sparkles size={15}/>:<span>Vous</span>}</div><div className="message-body"><div className="message-meta">{m.role==="assistant"?"Cleo":"Vous"} <time>{new Date(m.time).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})}</time></div>{m.role==="assistant"?<div className="markdown" dangerouslySetInnerHTML={{__html:renderMarkdown(m.content)}}/>:<p className="user-text">{m.content}</p>}<button className="copy-btn" onClick={()=>void navigator.clipboard?.writeText(m.content)} aria-label="Copier le message"><Copy size={14}/></button></div></article>)}{busy&&<div className="typing"><span/><span/><span/> Cleo réfléchit…</div>}</div>
+   {error&&<div className="error-line" role="alert"><AlertCircle size={15}/>{error}</div>}
+   <form className="composer" onSubmit={e=>{e.preventDefault();void send()}}><textarea ref={composer} value={draft} onChange={e=>setDraft(e.target.value)} onKeyDown={e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();void send()}}} placeholder="Écrivez à Cleo…" rows={2} aria-label="Message à Cleo"/><div className="composer-bottom"><div className="model-controls"><label><span className="sr-only">Fournisseur</span><select value={provider} onChange={e=>{const p=e.target.value as Provider;setProvider(p);setModel(defaults[p].model)}}>{Object.entries(defaults).map(([k,v])=><option key={k} value={k}>{v.label}</option>)}</select></label><span className="control-divider"/><label><span className="sr-only">Modèle</span><input value={model} onChange={e=>setModel(e.target.value)} aria-label="Modèle" /></label><button type="button" className="key-shortcut" onClick={()=>setSettings(true)} aria-label="Configurer les clés"><KeyRound size={14}/>{ready?"Clé configurée":"Ajouter une clé"}</button></div><button className="send-btn" type={busy?"button":"submit"} onClick={busy?()=>abort.current?.abort():undefined} disabled={!busy&&!draft.trim()} aria-label={busy?"Arrêter":"Envoyer"}>{busy?<Square size={15}/>:<ArrowUp size={19}/>}</button></div></form>
+   <p className="fineprint">Les clés API restent dans ce navigateur et sont transmises uniquement à l’API pour chaque requête.</p>
+  </section>:<section className="agents-layout"><div className="section-heading"><div><span className="eyebrow">ORCHESTRATION</span><h1>Vos agents</h1><p>Créez et pilotez des agents dédiés à des missions précises.</p></div><span className="agent-total">{grouped.length} agent{grouped.length>1?"s":""}</span></div><div className="agent-create"><div className="create-head"><div className="create-icon"><Plus size={18}/></div><div><h2>Nouvelle mission</h2><p>Définissez le rôle et le résultat attendu.</p></div></div><input value={agentName} onChange={e=>setAgentName(e.target.value)} placeholder="Nom de l’agent (facultatif)" aria-label="Nom de l’agent"/><textarea value={mission} onChange={e=>setMission(e.target.value)} placeholder="Décrivez précisément la mission…" rows={3}/><div className="create-bottom"><span>Création enregistrée sur le serveur.</span><button className="primary-btn" onClick={()=>void createAgent()} disabled={!mission.trim()}><Plus size={15}/>Créer l’agent</button></div>{agentError&&<p className="error-line">{agentError}</p>}</div><div className="agent-list-head"><h2>Agents enregistrés</h2><button onClick={()=>void refreshAgents()} className="text-btn">Actualiser</button></div>{grouped.length===0?<div className="empty-state"><Bot size={27}/><h3>Aucun agent créé</h3><p>Les agents apparaîtront ici après la création d’une mission.</p></div>:<div className="agent-list">{grouped.map(a=><article className="agent-card" key={a.id}><div className="agent-card-top"><span className="agent-icon"><Bot size={18}/></span><div className="agent-title"><h3>{a.name}</h3><span className={`status ${a.status}`}>{a.status==="waiting"?"En attente":a.status==="running"?"En cours":a.status==="paused"?"En pause":a.status==="complete"?"Terminée":"Échec"}</span></div><div className="agent-actions">{a.status==="paused"?<button onClick={()=>void agentAction(a,"resume")} aria-label="Reprendre"><Play size={15}/></button>:<button onClick={()=>void agentAction(a,"pause")} aria-label="Mettre en pause"><Pause size={15}/></button>}<button onClick={()=>void agentAction(a,"delete")} aria-label="Supprimer"><Trash2 size={15}/></button></div></div><p>{a.mission}</p><details><summary>Journal de mission <ChevronDown size={14}/></summary><ul>{a.log.map((line,i)=><li key={i}>{line}</li>)}</ul></details></article>)}</div>}</section>}
+  <footer className="footer"><span><i/> {statusText}</span><span>Les réponses IA peuvent contenir des erreurs.</span><button onClick={()=>setSettings(true)}><CircleHelp size={14}/> Configuration</button></footer>
+  {settings&&<div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setSettings(false)}}><section className="settings-modal" role="dialog" aria-modal="true" aria-labelledby="settings-title"><div className="modal-head"><div><span className="eyebrow">CONFIGURATION</span><h2 id="settings-title">Fournisseurs IA</h2></div><button className="icon-btn" onClick={()=>setSettings(false)} aria-label="Fermer"><X size={18}/></button></div><p className="modal-copy">Ajoutez vos propres clés. Elles sont conservées dans le stockage local de ce navigateur, jamais dans la base de données.</p>{(Object.keys(defaults) as Provider[]).map(p=><div className="provider-field" key={p}><label>{defaults[p].label}</label><input type="password" autoComplete="off" value={keys[p]??""} onChange={e=>setKeys(old=>({...old,[p]:e.target.value}))} placeholder={`Clé API ${defaults[p].label}`}/><span>Modèle par défaut : {defaults[p].model}</span></div>)}<div className="modal-actions"><button className="secondary-btn" onClick={()=>{setKeys({});setSettings(false)}}>Effacer les clés</button><button className="primary-btn" onClick={()=>setSettings(false)}><Check size={15}/>Enregistrer</button></div></section></div>}
+ </main>
 }
