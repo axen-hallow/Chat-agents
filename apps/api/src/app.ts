@@ -1,4 +1,5 @@
 import Fastify from "fastify";
+import cors from "@fastify/cors";
 import type { HealthResponse } from "@cleo/contracts";
 
 type Provider = "openrouter" | "groq" | "gemini";
@@ -14,6 +15,7 @@ const endpoints: Record<Provider, (model: string) => { url: string; headers: (ke
 
 export function buildApp() {
   const app = Fastify({ logger: process.env.NODE_ENV !== "test", bodyLimit: 2 * 1024 * 1024 });
+  void app.register(cors, { origin: process.env.WEB_ORIGIN ?? "http://localhost:5173", methods: ["GET", "POST", "PATCH", "DELETE", "OPTIONS"] });
   app.get<{ Reply: HealthResponse }>("/health", async () => ({ status:"ok", service:"cleo-api", timestamp:new Date().toISOString() }));
 
   app.post<{ Body: { provider: Provider; model: string; apiKey: string; messages: ChatMessage[] } }>("/api/chat", async (request, reply) => {
